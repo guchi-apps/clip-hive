@@ -1,16 +1,16 @@
 name: Claude Conflict Resolve
 
 # develop向けPRがdevelopとの間でコンフリクトした際、Claude Codeが解消を試みるワークフローの、
-# clip-hive側のトリガー定義。これが無いと、コンフリクトのたびに人がIssueへ
-# `@claude コンフリクトを解消して`とコメントする必要がある（guchi-apps/issue-deck#315）。
+# clip-hive側のトリガー定義。これが無いと、コンフリクトのたびに人の対応が
+# 必要になる（guchi-apps/issue-deck#315）。
 #
 # ジョブ本体（detect-conflicts / resolve-conflicts）は持たず、issue-deckの再利用可能
 # ワークフローを`uses:`で参照するだけにしている（issue-deck#1066・#1090）。技術スタックの差は
 # with:のinputsで吸収する。
 #
 # 参照はタグ固定にする。@developを参照するとissue-deck側の不具合が即座に波及するため。
-# `uses:`のタグと`prompts-ref`は必ず同じ値にする（claude-issue-dispatch.ymlと同じ理由。
-# `prompts-ref`を空にすると呼び出し元＝clip-hiveの.github/prompts/を読みに行き、clip-hiveは
+# `uses:`のタグと`prompts-ref`は必ず同じ値にする（`uses:`だけ上げると古い
+# プロンプトが使われる。`prompts-ref`を空にすると呼び出し元＝clip-hiveの.github/prompts/を読みに行き、clip-hiveは
 # それを持たないためClaudeステップで落ちる）。タグはこのリポジトリの他のcallerと必ず揃える。
 #
 # トリガー(`on:`)はジョブ本体と違って各リポジトリのcallerが持つコピーなので、issue-deck側で
