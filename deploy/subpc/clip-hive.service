@@ -1,0 +1,27 @@
+[Unit]
+# clip-hive の本番（#240）。サブPCで動かし、tailnet へは `tailscale serve` で HTTPS を張って出す。
+# 待ち受けは 127.0.0.1 だけ（LAN・インターネットへは直接出さない）。
+Description=clip-hive (production)
+Documentation=https://github.com/guchi-apps/clip-hive/blob/develop/README.md
+After=network-online.target
+Wants=network-online.target
+# 起動直後に落ち続ける（.env の不備など）ときに無限に再起動しない。
+StartLimitIntervalSec=5min
+StartLimitBurst=5
+OnFailure=clip-hive-notify-failure@%n.service
+
+[Service]
+Type=simple
+# deploy.sh が入れ替える symlink。起動のたびに解決されるので、再起動で新しい版へ移る。
+WorkingDirectory=%h/srv/clip-hive/current
+EnvironmentFile=%h/srv/clip-hive/shared/.env
+Environment=NODE_ENV=production
+# `$$` は systemd の変数展開を避けて bash へ `$` を渡すため。
+# node は mise の shim にあり、user unit の PATH には入っていないためログインシェルを通す。
+# http-timeouts.cjs: Node 既定の requestTimeout(5分) では長い動画のアップロードが切れる（#5）。
+ExecStart=/bin/bash -lc 'exec node --max-old-space-size=512 --require ./deploy/http-timeouts.cjs node_modules/next/dist/bin/next start -H 127.0.0.1 -p "$${PORT:-3108}"'
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=default.target

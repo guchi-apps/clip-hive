@@ -1,5 +1,13 @@
 name: Deploy to Production
 
+# 本番はサブPCで動かしている（#240）。サブPCの self-hosted ランナーは guchi-apps/subpc 専用で
+# ここからは使えないため、このワークフローは **v<version> タグと GitHub Release を作るだけ**で、
+# 配備はサブPCの clip-hive-deploy.timer（deploy/subpc/deploy.sh）がタグを取りに行って行う。
+# 配備の成否はタグのコミットの commit status `clip-hive/subpc-deploy` と Signaly に出る
+# （このワークフローの成功は「タグを作れた」ことしか意味しない）。
+#
+# ワークフロー名は deploy-retry.yml（workflow_run の対象）と issue-deck が参照するため変えない。
+
 on:
   push:
     branches:
@@ -54,7 +62,7 @@ jobs:
 
   release:
     runs-on: ubuntu-latest
-    needs: [tag, deploy]
+    needs: tag
     permissions:
       contents: write
 
@@ -82,206 +90,3 @@ jobs:
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           skip_if_release_exists: true
 
-  build:
-    runs-on: ubuntu-latest
-    needs: tag
-
-    # GitHub側の値をここで明示的に渡す。以前は実行のたびに1Passwordから読んで
-    # いたが、サービスアカウントの日次レート制限を使い切ってフリート全体の
-    # デプロイが止まった（guchi-apps/issue-deck#1302）。SERVER_*・SHARED_DB_*・
-    # SUPABASE_* はorganizationの共通値。
-    #
-    # このブロックは scripts/generate-workflow-env-block.sh で生成する（guchi-apps/issue-deck#1307）。
-    env:
-      DB_HOST: ${{ secrets.SHARED_DB_HOST }}
-      DB_PASSWORD: ${{ secrets.SHARED_DB_PASSWORD }}
-      DB_PORT: ${{ secrets.SHARED_DB_PORT }}
-      DB_USER: ${{ secrets.SHARED_DB_USER }}
-      HOST: ${{ secrets.SERVER_HOST }}
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_PROJECT_URL }}
-      SSH_PORT: ${{ secrets.SERVER_SSH_PORT }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      USERNAME: ${{ secrets.SERVER_USERNAME }}
-      ALLOWED_GOOGLE_EMAILS: ${{ secrets.ALLOWED_GOOGLE_EMAILS }}
-      AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
-      AUTH_URL: ${{ vars.AUTH_URL }}
-      DB_NAME: ${{ secrets.DB_NAME }}
-      SHARED_TOKEN_API_SECRET: ${{ secrets.SHARED_TOKEN_API_SECRET }}
-      ISSUE_DECK_URL: ${{ vars.APP_BASE_URL }}
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Construct DATABASE_URL
-        run: bash scripts/construct-database-url.sh
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20.19"
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build:ci
-        env:
-          NODE_ENV: production
-          DATABASE_URL: ${{ env.DATABASE_URL }}
-          AUTH_SECRET: ${{ env.AUTH_SECRET }}
-          # NEXT_PUBLIC_* はビルド時にクライアントバンドルへ埋め込まれるため、
-          # deployジョブだけでなくここにも必要。
-          NEXT_PUBLIC_SUPABASE_URL: ${{ env.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-
-      - name: Create archive
-        run: |
-          tar -czf deploy.tar.gz \
-            package.json \
-            package-lock.json \
-            public \
-            .next \
-            prisma \
-            deploy \
-            next.config.mjs
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-artifact
-          path: deploy.tar.gz
-          if-no-files-found: error
-
-  deploy:
-    runs-on: ubuntu-latest
-    needs: build
-
-    # GitHub側の値をここで明示的に渡す。以前は実行のたびに1Passwordから読んで
-    # いたが、サービスアカウントの日次レート制限を使い切ってフリート全体の
-    # デプロイが止まった（guchi-apps/issue-deck#1302）。SERVER_*・SHARED_DB_*・
-    # SUPABASE_* はorganizationの共通値。
-    #
-    # このブロックは scripts/generate-workflow-env-block.sh で生成する（guchi-apps/issue-deck#1307）。
-    env:
-      DB_HOST: ${{ secrets.SHARED_DB_HOST }}
-      DB_PASSWORD: ${{ secrets.SHARED_DB_PASSWORD }}
-      DB_PORT: ${{ secrets.SHARED_DB_PORT }}
-      DB_USER: ${{ secrets.SHARED_DB_USER }}
-      # マイグレーション専用ユーザー（DDL権限あり）。DB_USERはCRUD権限のみで、列を追加する
-      # マイグレーションが `ALTER command denied` で落ちる（#86）。
-      MIGRATE_DB_USER: ${{ secrets.SHARED_DB_MIGRATE_USER }}
-      MIGRATE_DB_PASSWORD: ${{ secrets.SHARED_DB_MIGRATE_PASSWORD }}
-      HOST: ${{ secrets.SERVER_HOST }}
-      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
-      NEXT_PUBLIC_SUPABASE_URL: ${{ vars.SUPABASE_PROJECT_URL }}
-      SSH_PORT: ${{ secrets.SERVER_SSH_PORT }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      USERNAME: ${{ secrets.SERVER_USERNAME }}
-      ALLOWED_GOOGLE_EMAILS: ${{ secrets.ALLOWED_GOOGLE_EMAILS }}
-      AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
-      AUTH_URL: ${{ vars.AUTH_URL }}
-      DB_NAME: ${{ secrets.DB_NAME }}
-      SHARED_TOKEN_API_SECRET: ${{ secrets.SHARED_TOKEN_API_SECRET }}
-      ISSUE_DECK_URL: ${{ vars.APP_BASE_URL }}
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Download artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: build-artifact
-          path: ./
-
-      - name: Construct DATABASE_URL
-        run: bash scripts/construct-database-url.sh
-
-      - name: Install SSH key
-        uses: shimataro/ssh-key-action@v2
-        with:
-          key: ${{ env.SSH_PRIVATE_KEY }}
-          known_hosts: placeholder
-          if_key_exists: replace
-
-      - name: Add known hosts
-        run: ssh-keyscan -p "${SSH_PORT}" -H "${HOST}" >> ~/.ssh/known_hosts
-        env:
-          HOST: ${{ env.HOST }}
-          SSH_PORT: ${{ env.SSH_PORT }}
-
-      # **VPSのgate（/usr/local/sbin/app-deploy-gate。guchi-apps/vps#275）へ渡す**（#207）。
-      # 鍵はこのアプリ専用で、VPSのauthorized_keysのcommand=がgateのアプリ名（置き場
-      # /home/github-user/apps/clip-hive の名前）を固定する。任意のシェルコマンドは実行できず、
-      # upload・env・deployの3語だけが通る。旧配布物の削除・展開・.env更新・npm ci・
-      # prisma migrate deploy・pm2の再起動（deploy/ecosystem.config.js が宣言する clip-hive）・
-      # 稼働版の照合（/api/app-version の sha）はgate側が行う（guchi-apps/vps#298・#300）。
-      #
-      # 動画の保存先 storage/（STORAGE_DRIVER=LOCAL の既定 ./storage）は配布物に含めず、gateも
-      # 消さない（gateが消すのは前回の配布物のファイルと固定の一覧だけ）。ディレクトリが無くても
-      # src/lib/storage/local.ts が保存時に作るため、従来の `mkdir -p storage` は要らない。
-      - name: Upload archive
-        run: ssh -p "${SSH_PORT}" "${USERNAME}@${HOST}" upload < deploy.tar.gz
-
-      - name: Send environment variables
-        env:
-          # 稼働中の版の確認に使う（#207）。gateが.envのAPP_COMMIT_SHAと稼働中の/api/app-versionの
-          # shaを照合する（guchi-apps/vps#298）。コミットのSHAは公開情報なのでそのまま渡してよい
-          APP_COMMIT_SHA: ${{ github.sha }}
-          # マイグレーション専用ユーザー（DDL権限あり。#86）。gateは.envへ書かずマイグレーション
-          # だけに使う。未設定の環境では従来どおり通常ユーザーへフォールバックする
-          MIGRATE_DATABASE_URL: ${{ env.MIGRATE_DATABASE_URL }}
-          DATABASE_URL: ${{ env.DATABASE_URL }}
-          DB_USER: ${{ env.DB_USER }}
-          DB_PASSWORD: ${{ env.DB_PASSWORD }}
-          DB_HOST: ${{ env.DB_HOST }}
-          DB_PORT: ${{ env.DB_PORT }}
-          DB_NAME: ${{ env.DB_NAME }}
-          AUTH_SECRET: ${{ env.AUTH_SECRET }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ env.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          ALLOWED_GOOGLE_EMAILS: ${{ env.ALLOWED_GOOGLE_EMAILS }}
-          SHARED_TOKEN_API_SECRET: ${{ env.SHARED_TOKEN_API_SECRET }}
-          ISSUE_DECK_URL: ${{ env.ISSUE_DECK_URL }}
-        run: |
-          set -euo pipefail
-          # 照合する SHA が渡っていなければ、照合のしようがないので最初に止める（#207）。
-          if [ -z "${APP_COMMIT_SHA:-}" ]; then
-            echo "::error::APP_COMMIT_SHA が空です。稼働版を照合できません"
-            exit 1
-          fi
-          # gateは標準入力を1行1変数（KEY=VALUE）で受けるため、改行を含む値は送れない。
-          for name in MIGRATE_DATABASE_URL DATABASE_URL DB_USER DB_PASSWORD DB_HOST DB_PORT DB_NAME AUTH_SECRET NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ALLOWED_GOOGLE_EMAILS SHARED_TOKEN_API_SECRET ISSUE_DECK_URL; do
-            case "${!name:-}" in
-              *$'\n'*) echo "::error::${name} が改行を含むためgateへ送れません"; exit 1 ;;
-            esac
-          done
-          # 待受ポートはシークレットではなく設定値として平文で持つ
-          # （guchi-apps/docs の standards/ports.md「ポート番号は 1Password で管理しない」。#40）。
-          # SHARED_TOKEN_API_SECRET は StatusHub共通アクセス設定の判定APIのトークンを、issue-deckの
-          # 共有トークンから読むための値（#184）。未設定だと全員拒否になる。
-          # 外部ストレージへ切り替える際は STORAGE_DRIVER=S3 と S3_* 系をここへ足す。
-          {
-            printf '%s\n' "NODE_ENV=production" "PORT=3108"
-            printf '%s\n' "APP_COMMIT_SHA=${APP_COMMIT_SHA}"
-            printf '%s\n' "MIGRATE_DATABASE_URL=${MIGRATE_DATABASE_URL:-$DATABASE_URL}"
-            printf '%s\n' "DATABASE_URL=${DATABASE_URL:-}"
-            printf '%s\n' "DB_USER=${DB_USER:-}"
-            printf '%s\n' "DB_PASSWORD=${DB_PASSWORD:-}"
-            printf '%s\n' "DB_HOST=${DB_HOST:-}"
-            printf '%s\n' "DB_PORT=${DB_PORT:-}"
-            printf '%s\n' "DB_NAME=${DB_NAME:-}"
-            printf '%s\n' "AUTH_SECRET=${AUTH_SECRET:-}"
-            printf '%s\n' "NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-}"
-            printf '%s\n' "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}"
-            printf '%s\n' "ALLOWED_GOOGLE_EMAILS=${ALLOWED_GOOGLE_EMAILS:-}"
-            printf '%s\n' "SHARED_TOKEN_API_SECRET=${SHARED_TOKEN_API_SECRET:-}"
-            printf '%s\n' "ISSUE_DECK_URL=${ISSUE_DECK_URL:-}"
-            printf '%s\n' "STORAGE_DRIVER=LOCAL" "STORAGE_QUOTA_GB=20"
-          } | ssh -p "${SSH_PORT}" "${USERNAME}@${HOST}" env
-
-      - name: Deploy and restart
-        run: ssh -p "${SSH_PORT}" "${USERNAME}@${HOST}" deploy
