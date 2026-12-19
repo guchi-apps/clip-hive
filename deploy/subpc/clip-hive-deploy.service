@@ -1,0 +1,18 @@
+[Unit]
+# サブPC本番のプル型デプロイ（#240）。clip-hive-deploy.timer から起こされる。
+# 最新の v* タグが未配備なら展開・ビルド・マイグレーション・入れ替え・稼働版の照合まで行う。
+Description=clip-hive deploy (pull latest release tag)
+After=network-online.target
+Wants=network-online.target
+OnFailure=clip-hive-notify-failure@%n.service
+
+[Service]
+Type=oneshot
+# 75 は deploy.sh が失敗を検知して commit status と Signaly へ報告済みの終了コード。
+# 成功扱いにして、OnFailure からの二重通知を避ける（想定外の異常終了だけが OnFailure に届く）。
+SuccessExitStatus=75
+# deploy.sh は clone（repo/）から動かす。成功のたびに clone を配備したタグへ合わせるので、
+# 次回は新しい版の deploy.sh で走る。
+ExecStart=/bin/bash -lc 'exec %h/srv/clip-hive/repo/deploy/subpc/deploy.sh'
+TimeoutStartSec=30min
+Nice=10

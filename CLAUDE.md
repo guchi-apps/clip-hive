@@ -37,39 +37,27 @@ READMEに書かれていない判断基準だけを書く。
 生成した `migration.sql` は `head -1` が `--` か `CREATE` / `ALTER` 等で始まっていることを
 確認してからコミットする。
 
-## 本番のマイグレーションはDB専用ユーザーで実行する
+## 本番はサブPCで動かし、tailnet内だけに出す（#240）
 
-共有MariaDBでアプリ本体が使うユーザー（`DB_USER`）は、DB単位の `SELECT` / `INSERT` / `UPDATE` /
-`DELETE` しか持たない。`ALTER` などのDDLは、DDL権限を持つマイグレーション専用ユーザー
-（organizationの共通シークレット `SHARED_DB_MIGRATE_USER` / `SHARED_DB_MIGRATE_PASSWORD`）でしか
-実行できない。`deploy.yml` は `MIGRATE_DATABASE_URL` をVPSのapp-deploy-gateへ渡し、gateが
-`prisma migrate deploy` の実行時だけそれを使う（#86・#207。gateは `MIGRATE_DATABASE_URL` を `.env` へ
-書かないため、`.env` の `DATABASE_URL` は通常ユーザーのままになる）。
+以前はVPS（app-deploy-gate 経由。#207）で動かしていたが、#240 でアプリ・DB・動画ファイルをサブPCへ移した。
+手順と置き場は README「本番（サブPC・tailnet限定）」が正。エージェントが判断を誤りやすい点だけ書く。
 
-- テーブルを増やすだけのマイグレーションは通ってしまうことがあるため、**列を追加した最初の
-  デプロイで初めて** `ALTER command denied`（MySQL 1142 → Prisma P3018）として表面化する
-- 新しいDBを本番に作ったときは、通常ユーザーに加えてマイグレーション専用ユーザーへも同じDBの
-  GRANTを付けておく（手順は `guchi-apps/vps` の `docs/web-stack.md`）
-- 一度失敗すると `_prisma_migrations` に失敗記録が残り、以後のデプロイは P3009 で止まる。
-  原因を直したうえで、本番で `npx prisma migrate resolve --rolled-back <マイグレーション名>` を
-  実行してから再デプロイする
-
-## 本番デプロイはVPSのapp-deploy-gateを通す（#207）
-
-`deploy.yml` の `deploy` ジョブは、アプリ専用の鍵（`SSH_PRIVATE_KEY`、正は `op://apps/clip-hive/deploy-ssh-key`）で
-VPSへ `upload`（配布物）→ `env`（`.env` へ書く値を標準入力で1行1変数）→ `deploy` の3語だけを送る。
-鍵はVPSの `authorized_keys` の `command=` で gate（`/usr/local/sbin/app-deploy-gate clip-hive`。
-guchi-apps/vps の `scripts/app-deploy-gate.sh`）に固定されており、任意のシェルコマンドは実行できない。
-置き場は `/home/github-user/apps/clip-hive` 固定で、`TARGET_DIR` は使わない。
-
-- 旧配布物の削除・展開・`.env` 更新・`npm ci --omit=dev`・`prisma migrate deploy`・pm2 の再起動
-  （`deploy/ecosystem.config.js` の `clip-hive`）・稼働版の照合（`/api/app-version` の `sha`）はgateが行う。
-  **SSH先で独自の処理を足せない。** マイグレーション直前の処理だけは `deploy/pre-migrate.sh` に置ける
-- `.env` へ新しい値を足すときは `Send environment variables` ステップの送る一覧へ足す。**改行を含む値は送れない**
-  （PEM等は base64 の1行にしてアプリ側で戻す）
-- 動画の保存先 `storage/`（`STORAGE_DRIVER=LOCAL` の既定）は**配布物（tar）に含めない。** gateは前回の配布物に
-  入っていたファイルと固定の一覧（`.next` `public` `package.json` `prisma` `deploy` `next.config.*` など）だけを消すため、
-  配布物に `storage` を入れると次回のデプロイでアップロード済みの動画が消える
+- **`deploy.yml` はタグとReleaseを作るだけ。** 配備はサブPCの `clip-hive-deploy.timer` が `deploy/subpc/deploy.sh` で
+  行う（サブPCの self-hosted ランナーは `guchi-apps/subpc` 専用で、ここからは使えない）。配備の成否は
+  commit status `clip-hive/subpc-deploy` と Signaly で見る。`deploy.yml` が緑でも配備できたとは限らない
+- **`deploy.sh` はタグの中身で動く**（clone を配備したタグへ合わせ、次回はその版の `deploy.sh` が走る）。
+  `deploy/subpc/` を変えたときは、リリース後の最初の配備は**旧版の `deploy.sh`** が新しいタグを配備する点に注意する
+- 本番DBはアプリ用（CRUDのみ）とマイグレーション用（DDL）の専用ユーザーに分け、`prisma migrate deploy` は
+  `MIGRATE_DATABASE_URL` で行う（VPS時代の #86 と同じ考え方）
+- **開発用DBと同じ MySQL に本番DBが同居する。** 開発用ユーザーへ `*.*` の権限を付けない・開発環境の
+  `DATABASE_URL` に root を書かない。`scripts/setup-db.sh` はDB単位とシャドウDBのパターン
+  （`prisma\_migrate\_shadow\_db\_%`）にだけ権限を付ける。検査は `deploy/subpc/db-safety-check.sh`
+- 動画の保存先は `~/srv/clip-hive/shared/storage`（`STORAGE_LOCAL_DIR`）。**リリースのディレクトリに置かない**
+  （古いリリースは消されるため）
+- unit の実体は `deploy/subpc/` に置き、有効化と `tailscale serve` の設定は `guchi-apps/subpc` の `setup.sh` が持つ
+  （443 には相乗りしない。`_docs` の subpc-ops.md）
+- `deploy/ecosystem.config.js`・`.github/secrets-manifest.tsv`・`scripts/sync-github-secrets.sh` は旧VPS版のもの。
+  VPS版の撤去が済むまで残している
 
 ## マルチエージェント運用
 
@@ -89,7 +77,7 @@ developへのPRの自動レビュー・CI修復・コンフリクト解消・レ
 ### ブランチ
 
 - 機能開発: `develop`
-- 安定版 / 本番デプロイ: `main`（マージ時に GitHub Actions が VPS へデプロイ）
+- 安定版 / 本番デプロイ: `main`（マージ時に GitHub Actions がタグを作り、サブPCが取りに行って配備する）
 
 Issue専用ブランチは `develop` から作成し、ブランチ名は **`issue-<Issue番号>`** とする（例: `issue-21`）。
 ワークフローはブランチ名から対象Issueを特定するため、**この命名規約に従わないブランチはすべて対象外**になる。
@@ -125,7 +113,7 @@ Issue専用ブランチは `develop` から作成し、ブランチ名は **`iss
 2. バンプPRのマージで `package.json` が変わると同じワークフローが再度起動し、develop → main の
    リリースPRを作る
 3. **リリースPRのマージは人が行う**（自動マージ不可カテゴリ）。マージすると `deploy.yml` が
-   `v<version>` タグを作り、VPS へデプロイする
+   `v<version>` タグを作り、サブPCのタイマーがそれを配備する
 
 バンプ時には `scripts/version-changelog.mjs` が `src/lib/changelog.ts` の先頭へ新バージョンの
 エントリを差し込む。文面は共有ワークフローが差分から生成して `RELEASE_CHANGELOG` で渡してくるので、

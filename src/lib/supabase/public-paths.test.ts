@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { isPublicPath } from "./public-paths.ts";
 
-// デプロイのヘルスチェックは VPS 上で 127.0.0.1 から未ログインのまま叩く（#207）。
+// デプロイのヘルスチェックはサブPC上で 127.0.0.1 から未ログインのまま叩く（#207・#240）。
 test("/api/app-version は未ログインでも開ける", () => {
   assert.equal(isPublicPath("/api/app-version"), true);
 });
@@ -31,17 +31,26 @@ test("/api/app-version はキャッシュさせず APP_COMMIT_SHA を返す", ()
   assert.match(source, /sha: process\.env\.APP_COMMIT_SHA \|\| null/);
 });
 
-// 稼働中の版の照合が「HTTP 200 だけで成功」へ戻っていないことを確かめる（#207）。
-test("deploy.yml は APP_COMMIT_SHA を .env へ書き、/api/app-version の sha と照合する", () => {
+// 稼働中の版の照合が「HTTP 200 だけで成功」へ戻っていないことを確かめる（#207・#240）。
+// 本番はサブPCの deploy/subpc/deploy.sh が配備し、/api/app-version の sha がタグの SHA に
+// なるまで成功にしない。
+test("deploy.sh は APP_COMMIT_SHA を書き、/api/app-version の sha と照合してから成功にする", () => {
+  const script = readFileSync(new URL("../../../deploy/subpc/deploy.sh", import.meta.url), "utf8");
+
+  assert.match(script, /printf 'APP_COMMIT_SHA=%s\\n' "\$sha" >"\$build_dir\/\.env\.production\.local"/);
+  assert.match(script, /curl -fsS --max-time 5 "http:\/\/127\.0\.0\.1:\$port\/api\/app-version"/);
+  assert.match(script, /\[\[ "\$running_sha" == "\$sha" \]\] \|\| fail/);
+  // SHA を書いてから再起動し、照合が成功の記録より前にあること
+  const shaWrite = script.indexOf("APP_COMMIT_SHA=%s");
+  const restart = script.indexOf("systemctl --user restart clip-hive.service\n", shaWrite);
+  const verify = script.indexOf('[[ "$running_sha" == "$sha" ]] || fail');
+  const recordSuccess = script.indexOf('>"$STATE_DIR/deployed"');
+  assert.ok(shaWrite > 0 && shaWrite < restart && restart < verify && verify < recordSuccess);
+});
+
+test("deploy.yml はVPSへ配備しない（配備はサブPCがタグを取りに行う。#240）", () => {
   const workflow = readFileSync(new URL("../../../.github/workflows/deploy.yml", import.meta.url), "utf8");
 
-  assert.match(workflow, /APP_COMMIT_SHA: \$\{\{ github\.sha \}\}/);
-  assert.match(workflow, /envs: APP_COMMIT_SHA,/);
-  assert.match(workflow, /update_env APP_COMMIT_SHA "\$APP_COMMIT_SHA"/);
-  assert.match(workflow, /curl -fsS "http:\/\/127\.0\.0\.1:\$\{PORT\}\/api\/app-version"/);
-  assert.match(workflow, /grep -qF "\\"sha\\":\\"\$\{APP_COMMIT_SHA\}\\""/);
-  // .env の更新が pm2 の起動より前にあること（起動時の .env に SHA が入っている）
-  assert.ok(
-    workflow.indexOf('update_env APP_COMMIT_SHA "$APP_COMMIT_SHA"') < workflow.indexOf("pm2 start deploy/ecosystem.config.js"),
-  );
+  assert.doesNotMatch(workflow, /ssh /);
+  assert.match(workflow, /git push origin "\$TAG"/);
 });
