@@ -1,0 +1,7 @@
+[Unit]
+# clip-hive の unit が失敗したときに Signaly へ知らせる（#240）。%i は失敗した unit 名。
+Description=Notify failure of %i
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -lc 'exec %h/srv/clip-hive/repo/deploy/subpc/notify-failure.sh "%i"'

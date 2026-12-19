@@ -6,8 +6,9 @@ import type { NextRequest } from "next/server";
  * 反映しないことがある。OAuth のリダイレクト先を組み立てる際は Host ヘッダーから明示的に
  * origin を組み立てる必要がある。
  *
- * 本番は Apache のリバースプロキシ配下で、ProxyPreserveHost On と
- * RequestHeader set X-Forwarded-Proto を設定済み（guchi-apps/vps の clip.gucchii.com.conf）。
+ * 本番はサブPCの `tailscale serve` 配下（#240）。`tailscale serve` はブラウザの Host ヘッダーを
+ * そのまま渡し、X-Forwarded-Proto: https を付ける（2026-12 に実測）ので、ここで組み立てた origin が
+ * そのまま tailnet の URL になる。
  */
 export function getRequestOrigin(request: NextRequest): string {
   const host = request.headers.get("host");

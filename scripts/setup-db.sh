@@ -6,7 +6,12 @@
 #   npm run db:setup
 #
 # 前提: sudo mysql で root 接続できること（MySQL 起動済み）
-# migrate dev はシャドウ DB 上で DDL を実行するため、*.* への ALTER 等が必要（下記 GRANT 参照）
+#
+# 権限は開発用DBとシャドウDBだけに付ける（#240）。サブPCでは同じ MySQL に本番DBが同居するため、
+# 以前の *.* への CREATE/DROP/ALTER 等を持たせると、開発セッションの誤操作が本番DBに届く。
+# migrate dev はシャドウDBを `prisma_migrate_shadow_db_<uuid>` の名前で作って消すので、その名前の
+# パターンにだけ権限を付ける（GRANT のDB名では `_` と `%` がワイルドカード。`\_` で文字として扱う）。
+# 既存の *.* 権限は GRANT を狭めても消えないため、先に REVOKE で全部外してから付け直す。
 
 set -euo pipefail
 
@@ -54,6 +59,8 @@ validate_identifier "DB_NAME" "$DB_NAME"
 validate_identifier "DB_USER" "$DB_USER"
 
 DB_PASSWORD_ESC=$(escape_sql_string "$DB_PASSWORD")
+# 変数の値は heredoc の \ 処理を受けないので、SQL に渡したい形（\_）のまま書く
+SHADOW_DB_PATTERN='prisma\_migrate\_shadow\_db\_%'
 
 echo "セットアップ対象:"
 echo "  DB_NAME: ${DB_NAME}"
@@ -74,13 +81,15 @@ CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\`
 
 CREATE USER IF NOT EXISTS '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASSWORD_ESC}';
 ALTER USER '${DB_USER}'@'localhost' IDENTIFIED BY '${DB_PASSWORD_ESC}';
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${DB_USER}'@'localhost';
 GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '${DB_USER}'@'localhost';
-GRANT CREATE, DROP, ALTER, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES, LOCK TABLES ON *.* TO '${DB_USER}'@'localhost';
+GRANT ALL PRIVILEGES ON \`${SHADOW_DB_PATTERN}\`.* TO '${DB_USER}'@'localhost';
 
 CREATE USER IF NOT EXISTS '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${DB_PASSWORD_ESC}';
 ALTER USER '${DB_USER}'@'127.0.0.1' IDENTIFIED BY '${DB_PASSWORD_ESC}';
+REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${DB_USER}'@'127.0.0.1';
 GRANT ALL PRIVILEGES ON \`${DB_NAME}\`.* TO '${DB_USER}'@'127.0.0.1';
-GRANT CREATE, DROP, ALTER, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES, LOCK TABLES ON *.* TO '${DB_USER}'@'127.0.0.1';
+GRANT ALL PRIVILEGES ON \`${SHADOW_DB_PATTERN}\`.* TO '${DB_USER}'@'127.0.0.1';
 
 FLUSH PRIVILEGES;
 EOSQL
