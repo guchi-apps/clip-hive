@@ -62,8 +62,17 @@ LOCAL_STORAGE="$STORAGE_LOCAL_DIR"
 REMOTE_SCRIPT='
 set -euo pipefail
 cd "$1"; mode="$2"; shift 2
+# .env の値は引用符で囲まれていることがあるので、前後の1組だけ外す（#245）。
+# この部分は単一引用符で囲んだ文字列の中なので、単一引用符は printf で作る。
+sq=$(printf "\047")
 while IFS= read -r line || [[ -n "$line" ]]; do
-  [[ "$line" =~ ^(DB_USER|DB_PASSWORD|DB_HOST|DB_PORT|DB_NAME)= ]] && export "$line"
+  [[ "$line" =~ ^(DB_USER|DB_PASSWORD|DB_HOST|DB_PORT|DB_NAME)=(.*)$ ]] || continue
+  key="${BASH_REMATCH[1]}"
+  value="${BASH_REMATCH[2]}"
+  if ((${#value} >= 2)) && [[ "$value" == \"*\" || "$value" == "$sq"*"$sq" ]]; then
+    value="${value:1:${#value}-2}"
+  fi
+  export "$key=$value"
 done < .env
 export MYSQL_PWD="$DB_PASSWORD"
 client() { command -v mariadb >/dev/null && echo mariadb || echo mysql; }

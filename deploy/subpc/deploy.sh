@@ -115,7 +115,9 @@ ln -s "$ENV_FILE" "$build_dir/.env"
 printf 'APP_COMMIT_SHA=%s\n' "$sha" >"$build_dir/.env.production.local"
 
 step="依存のインストール"
-(cd "$build_dir" && npm ci --no-audit --no-fund)
+# load_env が shared/.env の NODE_ENV=production を export するため、指定しないと npm ci が
+# ビルドに要る devDependencies を省く（#245）。
+(cd "$build_dir" && npm ci --include=dev --no-audit --no-fund)
 
 step="ビルド"
 (cd "$build_dir" && NODE_ENV=production npm run build:ci)
