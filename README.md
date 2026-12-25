@@ -48,7 +48,8 @@ npm run dev
 | `SHARED_TOKEN_API_SECRET`・`ISSUE_DECK_URL` | 判定APIのアプリ別トークン（issue-deck の共有トークン `CLIP_HIVE_ACCESS_APP_TOKEN`）を読むための値。**読めないと全員拒否** |
 | `AUTH_SECRET` | PWA起動時の簡易PIN認証で使う Cookie の署名鍵 |
 
-開発用 Supabase プロジェクトの Redirect URLs に `http://localhost:3000/auth/callback` を登録しておく（本番は `https://<本番ドメイン>/auth/callback`）。
+開発用 Supabase プロジェクトの Redirect URLs に `http://localhost:3000/auth/callback**` を登録しておく（本番は `https://<本番ドメイン>/auth/callback**`）。
+アプリは戻り先を `/auth/callback?next=…` で渡すため、末尾の `**` が無いと一致せず、Supabase が Site URL へ戻してログインできない。
 
 認証まわりの実体は次の通り。
 
@@ -174,7 +175,7 @@ install -m 600 ~/srv/clip-hive/repo/deploy/subpc/env.example ~/srv/clip-hive/sha
 
 unit の配置・有効化と `tailscale serve --bg --https=<公開ポート> http://127.0.0.1:3108` は `guchi-apps/subpc`
 の `setup.sh` で行う（443 には相乗りしない）。本番 Supabase の Redirect URLs に
-`https://subpc.<tailnet>.ts.net:<公開ポート>/auth/callback` を追加する。
+`https://subpc.<tailnet>.ts.net:<公開ポート>/auth/callback**` を追加する（末尾の `**` が必要）。
 
 ### 本番DBを開発用の接続から切り離す
 

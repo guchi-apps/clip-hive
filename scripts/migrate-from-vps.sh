@@ -84,7 +84,8 @@ case "$mode" in
   migrations) q "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name" ;;
   count) q "SELECT COUNT(*) FROM \`$1\`" ;;
   dump)
-    "$(dumper)" -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" --single-transaction --no-tablespaces \
+    # 取り込み用のマイグレーション用ユーザーは LOCK TABLES 権限を持たないので、ロック文を書かせない（#252）。
+    "$(dumper)" -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" --single-transaction --no-tablespaces --skip-add-locks \
       --no-create-info --skip-triggers --complete-insert \
       --ignore-table="$DB_NAME._prisma_migrations" "$DB_NAME" ;;
 esac
