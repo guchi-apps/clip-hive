@@ -194,8 +194,8 @@ GitHub Actions の実行ログとビルド成果物も誰でも閲覧・ダウ�
 
 ## ログイン許可はStatusHubの共通アクセス設定で判定する（#184）
 
-ログインを許可するかは StatusHub の判定API（`src/lib/access/`）で決める。**旧 `ALLOWED_GOOGLE_EMAILS` は判定に使わない・フォールバックにもしない**
-（判定APIが使えないときに旧リストで通すと、StatusHub で取り消した利用者が通ってしまう）。
+ログインを許可するかは StatusHub の判定API（`src/lib/access/`）で決める。**環境変数の許可リストは判定に使わない・フォールバックにもしない**
+（判定APIが使えないときに別の許可リストで通すと、StatusHub で取り消した利用者が通ってしまう）。
 
 - 判定箇所は `/auth/callback`・`updateSession()`（`proxy-session.ts`）・`getCurrentUser()`（`auth-user.ts`）の3つ。
   取り消しをログイン済みのセッションにも効かせるため、callback だけでなくリクエストごとに判定する（結果は `ttlSeconds`＝30秒キャッシュ）
