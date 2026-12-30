@@ -35,7 +35,7 @@ async function post(baseUrl: string, token: string, body: Parameters<AccessFetch
 
 const fetcher: AccessFetcher = async (body) => {
   const baseUrl = process.env.ACCESS_API_URL || DEFAULT_ACCESS_API_URL;
-  // 第2引数は取得できないときに読む環境変数名。旧 ALLOWED_GOOGLE_EMAILS とは無関係で、トークンの値だけを指す。
+  // 第2引数は取得できないときに読む環境変数名。トークンの値だけを指す。
   const token = await getSharedToken(TOKEN_NAME, "ACCESS_APP_TOKEN");
   if (!token) throw new Error(`${TOKEN_NAME} が未設定`);
 
