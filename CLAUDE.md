@@ -104,23 +104,24 @@ Issue専用ブランチは `develop` から作成し、ブランチ名は **`iss
 
 ### リリース（develop→main）
 
-**リリースは issue-deck の画面から起動する。** ヘッダーのロケットアイコン、またはブランチの流れ画面の
-リリースボタンが `.github/workflows/release-develop-to-main.yml` を `workflow_dispatch` で起動し、
-次の順に進む（issue-deck#1591）。
+**リリースは issue-deck の公開画面の「公開する」だけで行う**（issue-deck#5712・#5713）。issue-deck が次の順に進め、
+本番反映の確認まで終える。詳細は issue-deck の
+[release.md](https://github.com/guchi-apps/issue-deck/blob/main/docs/multi-agent/release.md)「公開フロー」を参照する。
 
-1. バージョンbump PR（`release/vX.Y.Z` → `develop`）が作られる。上げ幅は画面で指定するか、
-   main と develop のコード差分から自動判定する。CI通過後に develop へ自動マージされる
-2. バンプPRのマージで `package.json` が変わると同じワークフローが再度起動し、develop → main の
-   リリースPRを作る
-3. **リリースPRのマージは人が行う**（自動マージ不可カテゴリ）。マージすると `deploy.yml` が
-   `v<version>` タグを作り、サブPCのタイマーがそれを配備する
+1. develop の先端を固定して、リリースブランチ `release/<番号>` と main 向けのPRを作る
+2. 点検（コンフリクト・CI・統合ビルド・全体レビュー・公開前の前提）を行う
+3. 点検に合格すると `.github/workflows/release-flow-version.yml` が起動し、版上げと更新履歴の1コミットを
+   リリースブランチへ積む。版の上げ幅と更新履歴の文面は差分から判定される
+4. 最終確認に合格すると issue-deck がPRを自動でマージする。**手動ではマージしない**
+5. `deploy.yml` が `v<version>` タグを作り、サブPCのタイマーが配備する。commit status
+   `clip-hive/subpc-deploy` の成功を確かめたあと、main を develop へ戻す
 
-バンプ時には `scripts/version-changelog.mjs` が `src/lib/changelog.ts` の先頭へ新バージョンの
-エントリを差し込む。文面は共有ワークフローが差分から生成して `RELEASE_CHANGELOG` で渡してくるので、
-**バンプPRのレビュー時に内容を確認し、必要なら直す**（利用者が読む文章のため）。
+版上げでは `scripts/version-changelog.mjs` が `src/lib/changelog.ts` の先頭へ新バージョンのエントリを差し込む
+（画面で体感できる変更が無いと判定されたときは差し込まない）。**版上げ用のPRは作られず、マージも自動のため、
+文面を直す場合は公開後に develop 向けのPRで直す**（利用者が読む文章のため）。
 
-エージェントはこのフローを自分で起動しない。バージョンを手で書き換える必要もない
-（`package.json` の `version` はバンプPRだけが更新する）。
+エージェントはこのフローを自分で起動せず、リリースのPRもマージしない。バージョンを手で書き換える必要もない
+（`package.json` の `version` は版上げのコミットだけが更新する）。
 
 ### 条件を表すラベル（進捗とは別軸）
 
