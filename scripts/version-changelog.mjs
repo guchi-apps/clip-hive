@@ -2,7 +2,7 @@
 /**
  * npm version の lifecycle 用: APP_CHANGELOG 先頭に新バージョンのエントリを追加する。
  *
- * リリース自動化ワークフロー（release-develop-to-main.yml）は、developへ取り込まれた
+ * 版上げワークフロー（release-flow-version.yml）は、mainとリリースブランチの
  * 差分から利用者向けの更新履歴を生成し、環境変数 RELEASE_CHANGELOG で渡してくる。
  * 設定されていればその内容を changes へ反映する。未設定・空のとき（画面で体感できる変化が
  * 無いリリースや、ローカルで `npm version` を叩いた場合など）は、エントリを作らない
